@@ -1,0 +1,414 @@
+{
+  "encodingVersion": {
+    "major": 2,
+    "minor": 0
+  },
+  "maxTimerDrivenThreadCount": 10,
+  "maxEventDrivenThreadCount": 5,
+  "registries": [],
+  "parameterContexts": [
+    {
+      "identifier": "sp-param-ctx-syslog-001",
+      "name": "SilentPulse Parameters",
+      "description": "Configuration parameters for SilentPulse syslog integration",
+      "parameters": [
+        {
+          "name": "SP_API_URL",
+          "description": "Base URL of your SilentPulse API",
+          "sensitive": false,
+          "value": "https://api.silentpulse.io"
+        },
+        {
+          "name": "SP_PULSE_ID",
+          "description": "UUID of the flow pulse in SilentPulse (obtain from SilentPulse UI)",
+          "sensitive": false,
+          "value": ""
+        },
+        {
+          "name": "SP_API_TOKEN",
+          "description": "SilentPulse API bearer token",
+          "sensitive": true,
+          "value": ""
+        }
+      ]
+    }
+  ],
+  "rootGroup": {
+    "identifier": "sp-root-syslog-001",
+    "instanceIdentifier": "sp-root-syslog-001",
+    "name": "NiFi Flow",
+    "comments": "",
+    "position": { "x": 0.0, "y": 0.0 },
+    "processGroups": [
+      {
+        "identifier": "sp-group-syslog-001",
+        "instanceIdentifier": "sp-group-syslog-001",
+        "name": "SilentPulse Syslog Monitor",
+        "comments": "SilentPulse monitoring branch for syslog pipelines. Connect an input port from your main syslog flow into this group. Extracts hostname from RFC 3164 syslog format and reports active hosts to the SilentPulse webhook.",
+        "position": { "x": 0.0, "y": 0.0 },
+        "parameterContextName": "SilentPulse Parameters",
+        "processors": [
+          {
+            "identifier": "sp-proc-syslog-001",
+            "instanceIdentifier": "sp-proc-syslog-001",
+            "name": "SP - Set Pulse Metadata",
+            "type": "org.apache.nifi.processors.attributes.UpdateAttribute",
+            "bundle": {
+              "group": "org.apache.nifi",
+              "artifact": "nifi-update-attribute-nar",
+              "version": "2.0.0"
+            },
+            "comments": "Sets SilentPulse routing attributes on every FlowFile that enters the monitoring branch. sp.pulse_id and sp.api_url are sourced from the parameter context so they can be changed without editing processors.",
+            "schedulingStrategy": "TIMER_DRIVEN",
+            "schedulingPeriod": "0 sec",
+            "penaltyDuration": "30 sec",
+            "yieldDuration": "1 sec",
+            "bulletinLevel": "WARN",
+            "runDurationMillis": 0,
+            "concurrentlySchedulableTaskCount": 1,
+            "autoTerminatedRelationships": [],
+            "properties": {
+              "sp.pulse_id": "#{SP_PULSE_ID}",
+              "sp.api_url": "#{SP_API_URL}",
+              "sp.template": "syslog-monitor"
+            },
+            "position": { "x": 100.0, "y": 100.0 }
+          },
+          {
+            "identifier": "sp-proc-syslog-002",
+            "instanceIdentifier": "sp-proc-syslog-002",
+            "name": "SP - Extract Syslog Hostname",
+            "type": "org.apache.nifi.processors.standard.ExtractText",
+            "bundle": {
+              "group": "org.apache.nifi",
+              "artifact": "nifi-standard-nar",
+              "version": "2.0.0"
+            },
+            "comments": "Extracts the hostname field from RFC 3164 syslog messages. The regex matches the 5th whitespace-delimited token which is the HOSTNAME field per the syslog spec. The named capture group 'hostname' is mapped to the sp.hostname FlowFile attribute.",
+            "schedulingStrategy": "TIMER_DRIVEN",
+            "schedulingPeriod": "0 sec",
+            "penaltyDuration": "30 sec",
+            "yieldDuration": "1 sec",
+            "bulletinLevel": "WARN",
+            "runDurationMillis": 0,
+            "concurrentlySchedulableTaskCount": 4,
+            "autoTerminatedRelationships": ["unmatched"],
+            "properties": {
+              "Character Set": "UTF-8",
+              "Maximum Buffer Size": "1 MB",
+              "Enable Canonical Equivalence": "false",
+              "Enable Case-insensitive matching": "false",
+              "Enable DOTALL mode": "false",
+              "Enable Multiline mode": "true",
+              "Enable Unicode-aware case folding": "false",
+              "Enable Unicode Predefined Character Classes": "false",
+              "Enable Comments in Regular Expression": "false",
+              "sp.hostname": "^<\\d+>[A-Za-z]{3}\\s+\\d+\\s+\\d+:\\d+:\\d+\\s+(?P<hostname>[^\\s]+)\\s"
+            },
+            "position": { "x": 100.0, "y": 280.0 }
+          },
+          {
+            "identifier": "sp-proc-syslog-003",
+            "instanceIdentifier": "sp-proc-syslog-003",
+            "name": "SP - Content = Hostname",
+            "type": "org.apache.nifi.processors.standard.ReplaceText",
+            "bundle": {
+              "group": "org.apache.nifi",
+              "artifact": "nifi-standard-nar",
+              "version": "2.0.0"
+            },
+            "comments": "Replaces the entire FlowFile content with just the extracted hostname value. This strips the original syslog payload so MergeContent only accumulates hostnames, keeping batch sizes small.",
+            "schedulingStrategy": "TIMER_DRIVEN",
+            "schedulingPeriod": "0 sec",
+            "penaltyDuration": "30 sec",
+            "yieldDuration": "1 sec",
+            "bulletinLevel": "WARN",
+            "runDurationMillis": 0,
+            "concurrentlySchedulableTaskCount": 4,
+            "autoTerminatedRelationships": ["failure"],
+            "properties": {
+              "Character Set": "UTF-8",
+              "Maximum Buffer Size": "1 MB",
+              "Replacement Strategy": "Always Replace",
+              "Evaluation Mode": "Entire text",
+              "Line-by-Line Evaluation Mode": "All",
+              "Search Value": "(?s)(.*)",
+              "Replacement Value": "${sp.hostname}"
+            },
+            "position": { "x": 100.0, "y": 460.0 }
+          },
+          {
+            "identifier": "sp-proc-syslog-004",
+            "instanceIdentifier": "sp-proc-syslog-004",
+            "name": "SP - Batch Hostnames",
+            "type": "org.apache.nifi.processors.standard.MergeContent",
+            "bundle": {
+              "group": "org.apache.nifi",
+              "artifact": "nifi-standard-nar",
+              "version": "2.0.0"
+            },
+            "comments": "Batches individual hostname FlowFiles into a single bin. The bin is released when either 500 FlowFiles have accumulated OR 5 minutes have elapsed, whichever comes first. The newline delimiter produces a line-separated list of hostnames used by the next ReplaceText step.",
+            "schedulingStrategy": "TIMER_DRIVEN",
+            "schedulingPeriod": "0 sec",
+            "penaltyDuration": "30 sec",
+            "yieldDuration": "1 sec",
+            "bulletinLevel": "WARN",
+            "runDurationMillis": 0,
+            "concurrentlySchedulableTaskCount": 1,
+            "autoTerminatedRelationships": ["original", "failure"],
+            "properties": {
+              "Merge Strategy": "Bin-Packing Algorithm",
+              "Merge Format": "Binary Concatenation",
+              "Correlation Attribute Name": "sp.pulse_id",
+              "Metadata Strategy": "Do Not Use Metadata",
+              "Minimum Number of Entries": "1",
+              "Maximum Number of Entries": "500",
+              "Minimum Group Size": "0 B",
+              "Maximum Group Size": "1 MB",
+              "Max Bin Age": "5 min",
+              "Maximum Number of Bins": "5",
+              "Delimiter Strategy": "Text",
+              "Header": "",
+              "Footer": "",
+              "Demarcator": "\\n",
+              "Compression Level": "1",
+              "Keep Path": "false"
+            },
+            "position": { "x": 100.0, "y": 640.0 }
+          },
+          {
+            "identifier": "sp-proc-syslog-005",
+            "instanceIdentifier": "sp-proc-syslog-005",
+            "name": "SP - Format JSON Payload",
+            "type": "org.apache.nifi.processors.standard.ReplaceText",
+            "bundle": {
+              "group": "org.apache.nifi",
+              "artifact": "nifi-standard-nar",
+              "version": "2.0.0"
+            },
+            "comments": "Transforms the newline-delimited hostname list produced by MergeContent into the JSON payload expected by the SilentPulse ingest API: {\"hostnames\": [\"host1\", \"host2\", ...]}. Each line becomes a quoted JSON string element.",
+            "schedulingStrategy": "TIMER_DRIVEN",
+            "schedulingPeriod": "0 sec",
+            "penaltyDuration": "30 sec",
+            "yieldDuration": "1 sec",
+            "bulletinLevel": "WARN",
+            "runDurationMillis": 0,
+            "concurrentlySchedulableTaskCount": 4,
+            "autoTerminatedRelationships": ["failure"],
+            "properties": {
+              "Character Set": "UTF-8",
+              "Maximum Buffer Size": "4 MB",
+              "Replacement Strategy": "Regex Replace",
+              "Evaluation Mode": "Entire text",
+              "Line-by-Line Evaluation Mode": "All",
+              "Search Value": "(?s)^(.*)$",
+              "Replacement Value": "{\"hostnames\": [\"${1:replaceAll('\\n', '\", \"'):replaceAll('\\r', '')}\"]}",
+              "mime.type": "application/json"
+            },
+            "position": { "x": 100.0, "y": 820.0 }
+          },
+          {
+            "identifier": "sp-proc-syslog-006",
+            "instanceIdentifier": "sp-proc-syslog-006",
+            "name": "SP - POST to Webhook",
+            "type": "org.apache.nifi.processors.standard.InvokeHTTP",
+            "bundle": {
+              "group": "org.apache.nifi",
+              "artifact": "nifi-standard-nar",
+              "version": "2.0.0"
+            },
+            "comments": "POSTs the JSON hostname batch to the SilentPulse ingest webhook. The URL is constructed from the sp.api_url and sp.pulse_id attributes set earlier. The Authorization header uses the SP_API_TOKEN parameter. 2xx responses route to 'Response' (auto-terminated). Non-2xx route to 'Failure' for retry or alerting.",
+            "schedulingStrategy": "TIMER_DRIVEN",
+            "schedulingPeriod": "0 sec",
+            "penaltyDuration": "30 sec",
+            "yieldDuration": "1 sec",
+            "bulletinLevel": "WARN",
+            "runDurationMillis": 0,
+            "concurrentlySchedulableTaskCount": 2,
+            "autoTerminatedRelationships": ["Response", "Original", "Retry", "No Retry"],
+            "properties": {
+              "HTTP Method": "POST",
+              "Remote URL": "${sp.api_url}/api/v1/webhooks/${sp.pulse_id}/ingest",
+              "Content-Type": "application/json",
+              "send-message-body": "true",
+              "Authorization": "Bearer #{SP_API_TOKEN}",
+              "Connection Timeout": "10 secs",
+              "Read Timeout": "15 secs",
+              "Idle Timeout": "5 mins",
+              "Max Idle Connections": "5",
+              "Follow Redirects": "True",
+              "Attributes to Send": "sp\\..*",
+              "Proxy Type": "DIRECT",
+              "Put Response Body In Attribute": "",
+              "Max Length To Put In Attribute": "256",
+              "Digest Authentication": "false",
+              "Always Output Response": "false",
+              "Add Response Headers to Request": "false",
+              "Use Chunked Encoding": "false",
+              "Penalize on \"No Retry\"": "false",
+              "Use HTTP ETag": "false",
+              "Disable HTTP caching directives": "true"
+            },
+            "position": { "x": 100.0, "y": 1000.0 }
+          }
+        ],
+        "connections": [
+          {
+            "identifier": "sp-conn-syslog-001",
+            "instanceIdentifier": "sp-conn-syslog-001",
+            "name": "",
+            "source": {
+              "id": "sp-proc-syslog-001",
+              "type": "PROCESSOR"
+            },
+            "destination": {
+              "id": "sp-proc-syslog-002",
+              "type": "PROCESSOR"
+            },
+            "selectedRelationships": ["success"],
+            "backPressureObjectThreshold": 10000,
+            "backPressureDataSizeThreshold": "1 GB",
+            "flowFileExpiration": "0 sec",
+            "prioritizers": [],
+            "bends": []
+          },
+          {
+            "identifier": "sp-conn-syslog-002",
+            "instanceIdentifier": "sp-conn-syslog-002",
+            "name": "",
+            "source": {
+              "id": "sp-proc-syslog-002",
+              "type": "PROCESSOR"
+            },
+            "destination": {
+              "id": "sp-proc-syslog-003",
+              "type": "PROCESSOR"
+            },
+            "selectedRelationships": ["matched"],
+            "backPressureObjectThreshold": 10000,
+            "backPressureDataSizeThreshold": "1 GB",
+            "flowFileExpiration": "0 sec",
+            "prioritizers": [],
+            "bends": []
+          },
+          {
+            "identifier": "sp-conn-syslog-003",
+            "instanceIdentifier": "sp-conn-syslog-003",
+            "name": "",
+            "source": {
+              "id": "sp-proc-syslog-003",
+              "type": "PROCESSOR"
+            },
+            "destination": {
+              "id": "sp-proc-syslog-004",
+              "type": "PROCESSOR"
+            },
+            "selectedRelationships": ["success"],
+            "backPressureObjectThreshold": 10000,
+            "backPressureDataSizeThreshold": "1 GB",
+            "flowFileExpiration": "0 sec",
+            "prioritizers": [],
+            "bends": []
+          },
+          {
+            "identifier": "sp-conn-syslog-004",
+            "instanceIdentifier": "sp-conn-syslog-004",
+            "name": "",
+            "source": {
+              "id": "sp-proc-syslog-004",
+              "type": "PROCESSOR"
+            },
+            "destination": {
+              "id": "sp-proc-syslog-005",
+              "type": "PROCESSOR"
+            },
+            "selectedRelationships": ["merged"],
+            "backPressureObjectThreshold": 1000,
+            "backPressureDataSizeThreshold": "1 GB",
+            "flowFileExpiration": "0 sec",
+            "prioritizers": [],
+            "bends": []
+          },
+          {
+            "identifier": "sp-conn-syslog-005",
+            "instanceIdentifier": "sp-conn-syslog-005",
+            "name": "",
+            "source": {
+              "id": "sp-proc-syslog-005",
+              "type": "PROCESSOR"
+            },
+            "destination": {
+              "id": "sp-proc-syslog-006",
+              "type": "PROCESSOR"
+            },
+            "selectedRelationships": ["success"],
+            "backPressureObjectThreshold": 1000,
+            "backPressureDataSizeThreshold": "1 GB",
+            "flowFileExpiration": "0 sec",
+            "prioritizers": [],
+            "bends": []
+          },
+          {
+            "identifier": "sp-conn-syslog-006",
+            "instanceIdentifier": "sp-conn-syslog-006",
+            "name": "Failure - retry or alert",
+            "source": {
+              "id": "sp-proc-syslog-006",
+              "type": "PROCESSOR"
+            },
+            "destination": {
+              "id": "sp-proc-syslog-006",
+              "type": "PROCESSOR"
+            },
+            "selectedRelationships": ["Failure"],
+            "backPressureObjectThreshold": 100,
+            "backPressureDataSizeThreshold": "100 MB",
+            "flowFileExpiration": "1 hour",
+            "prioritizers": [],
+            "bends": []
+          }
+        ],
+        "inputPorts": [
+          {
+            "identifier": "sp-port-syslog-in-001",
+            "instanceIdentifier": "sp-port-syslog-in-001",
+            "name": "From Syslog Pipeline",
+            "comments": "Connect your main syslog FlowFile stream here. This port feeds into the SilentPulse monitoring branch without interrupting your primary pipeline.",
+            "position": { "x": 100.0, "y": -80.0 },
+            "type": "INPUT_PORT",
+            "concurrentlySchedulableTaskCount": 1,
+            "scheduledState": "RUNNING"
+          }
+        ],
+        "outputPorts": [],
+        "funnels": [],
+        "labels": [
+          {
+            "identifier": "sp-label-syslog-001",
+            "instanceIdentifier": "sp-label-syslog-001",
+            "position": { "x": -20.0, "y": -120.0 },
+            "width": 480.0,
+            "height": 1220.0,
+            "style": {
+              "background-color": "#e8f4f8",
+              "font-size": "12px"
+            },
+            "label": "SilentPulse Syslog Monitor\n\nTemplate: silentpulse-syslog-monitor\nFor: RFC 3164 syslog pipelines\n\nRequired parameters:\n  SP_API_URL   - https://api.silentpulse.io\n  SP_PULSE_ID  - from SilentPulse UI\n  SP_API_TOKEN - from SilentPulse UI\n\nConnect 'From Syslog Pipeline' input port\nto a branch from your syslog flow."
+          }
+        ],
+        "controllerServices": [],
+        "defaultFlowFileExpiration": "0 sec",
+        "defaultBackPressureObjectThreshold": 10000,
+        "defaultBackPressureDataSizeThreshold": "1 GB",
+        "scheduledState": "ENABLED"
+      }
+    ],
+    "processors": [],
+    "connections": [],
+    "inputPorts": [],
+    "outputPorts": [],
+    "funnels": [],
+    "labels": [],
+    "controllerServices": []
+  }
+}

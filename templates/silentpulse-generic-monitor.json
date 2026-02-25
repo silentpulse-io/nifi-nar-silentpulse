@@ -1,0 +1,418 @@
+{
+  "encodingVersion": {
+    "major": 2,
+    "minor": 0
+  },
+  "maxTimerDrivenThreadCount": 10,
+  "maxEventDrivenThreadCount": 5,
+  "registries": [],
+  "parameterContexts": [
+    {
+      "identifier": "sp-param-ctx-generic-001",
+      "name": "SilentPulse Parameters",
+      "description": "Configuration parameters for SilentPulse generic integration",
+      "parameters": [
+        {
+          "name": "SP_API_URL",
+          "description": "Base URL of your SilentPulse API",
+          "sensitive": false,
+          "value": "https://api.silentpulse.io"
+        },
+        {
+          "name": "SP_PULSE_ID",
+          "description": "UUID of the flow pulse in SilentPulse (obtain from SilentPulse UI)",
+          "sensitive": false,
+          "value": ""
+        },
+        {
+          "name": "SP_API_TOKEN",
+          "description": "SilentPulse API bearer token",
+          "sensitive": true,
+          "value": ""
+        },
+        {
+          "name": "SP_HOSTNAME_ATTRIBUTE",
+          "description": "Name of the existing FlowFile attribute that holds the hostname. Defaults to 'hostname'. Change this to match your pipeline's attribute name (e.g. 'host', 'source.ip', 'device_name').",
+          "sensitive": false,
+          "value": "hostname"
+        }
+      ]
+    }
+  ],
+  "rootGroup": {
+    "identifier": "sp-root-generic-001",
+    "instanceIdentifier": "sp-root-generic-001",
+    "name": "NiFi Flow",
+    "comments": "",
+    "position": { "x": 0.0, "y": 0.0 },
+    "processGroups": [
+      {
+        "identifier": "sp-group-generic-001",
+        "instanceIdentifier": "sp-group-generic-001",
+        "name": "SilentPulse Generic Monitor",
+        "comments": "Generic SilentPulse monitoring branch compatible with any pipeline. Uses UpdateAttribute with NiFi Expression Language to copy an existing FlowFile attribute into sp.hostname. Configure SP_HOSTNAME_ATTRIBUTE in the parameter context to match the attribute name used in your pipeline.",
+        "position": { "x": 0.0, "y": 0.0 },
+        "parameterContextName": "SilentPulse Parameters",
+        "processors": [
+          {
+            "identifier": "sp-proc-generic-001",
+            "instanceIdentifier": "sp-proc-generic-001",
+            "name": "SP - Set Pulse Metadata",
+            "type": "org.apache.nifi.processors.attributes.UpdateAttribute",
+            "bundle": {
+              "group": "org.apache.nifi",
+              "artifact": "nifi-update-attribute-nar",
+              "version": "2.0.0"
+            },
+            "comments": "Sets all SilentPulse routing attributes in one step. sp.hostname is populated using NiFi Expression Language to dereference the attribute name stored in SP_HOSTNAME_ATTRIBUTE. For example, if SP_HOSTNAME_ATTRIBUTE=host and your FlowFile has host=webserver01, then sp.hostname becomes 'webserver01'. If your hostname is a literal value rather than an attribute reference, you can hardcode it here instead.",
+            "schedulingStrategy": "TIMER_DRIVEN",
+            "schedulingPeriod": "0 sec",
+            "penaltyDuration": "30 sec",
+            "yieldDuration": "1 sec",
+            "bulletinLevel": "WARN",
+            "runDurationMillis": 0,
+            "concurrentlySchedulableTaskCount": 1,
+            "autoTerminatedRelationships": [],
+            "properties": {
+              "sp.pulse_id": "#{SP_PULSE_ID}",
+              "sp.api_url": "#{SP_API_URL}",
+              "sp.template": "generic-monitor",
+              "sp.hostname": "${#{SP_HOSTNAME_ATTRIBUTE}}"
+            },
+            "position": { "x": 100.0, "y": 100.0 }
+          },
+          {
+            "identifier": "sp-proc-generic-002",
+            "instanceIdentifier": "sp-proc-generic-002",
+            "name": "SP - Filter Unknown Hostnames",
+            "type": "org.apache.nifi.processors.standard.ReplaceText",
+            "bundle": {
+              "group": "org.apache.nifi",
+              "artifact": "nifi-standard-nar",
+              "version": "2.0.0"
+            },
+            "comments": "Replaces FlowFile content with just the sp.hostname value. If sp.hostname is empty (the configured attribute was absent from the FlowFile), the replacement produces an empty string. The 'failure' relationship is auto-terminated. FlowFiles with empty hostnames will produce empty-string entries in the batch; these can be filtered in the SilentPulse API or by adding a RouteOnAttribute processor after this step if needed.",
+            "schedulingStrategy": "TIMER_DRIVEN",
+            "schedulingPeriod": "0 sec",
+            "penaltyDuration": "30 sec",
+            "yieldDuration": "1 sec",
+            "bulletinLevel": "WARN",
+            "runDurationMillis": 0,
+            "concurrentlySchedulableTaskCount": 4,
+            "autoTerminatedRelationships": ["failure"],
+            "properties": {
+              "Character Set": "UTF-8",
+              "Maximum Buffer Size": "1 MB",
+              "Replacement Strategy": "Always Replace",
+              "Evaluation Mode": "Entire text",
+              "Line-by-Line Evaluation Mode": "All",
+              "Search Value": "(?s)(.*)",
+              "Replacement Value": "${sp.hostname}"
+            },
+            "position": { "x": 100.0, "y": 280.0 }
+          },
+          {
+            "identifier": "sp-proc-generic-003",
+            "instanceIdentifier": "sp-proc-generic-003",
+            "name": "SP - Route Non-Empty Hostnames",
+            "type": "org.apache.nifi.processors.standard.ReplaceText",
+            "bundle": {
+              "group": "org.apache.nifi",
+              "artifact": "nifi-standard-nar",
+              "version": "2.0.0"
+            },
+            "comments": "Secondary guard: replaces content only if it is non-empty. This processor is configured as a passthrough (Replacement Strategy = Prepend, Search Value = ^$, replacement is empty) — its primary purpose is to document the expectation that sp.hostname was resolved. Remove or bypass this processor if you are certain your pipeline always populates the configured attribute.",
+            "schedulingStrategy": "TIMER_DRIVEN",
+            "schedulingPeriod": "0 sec",
+            "penaltyDuration": "30 sec",
+            "yieldDuration": "1 sec",
+            "bulletinLevel": "WARN",
+            "runDurationMillis": 0,
+            "concurrentlySchedulableTaskCount": 4,
+            "autoTerminatedRelationships": ["failure"],
+            "properties": {
+              "Character Set": "UTF-8",
+              "Maximum Buffer Size": "1 MB",
+              "Replacement Strategy": "Regex Replace",
+              "Evaluation Mode": "Entire text",
+              "Line-by-Line Evaluation Mode": "All",
+              "Search Value": "^$",
+              "Replacement Value": "__empty__"
+            },
+            "position": { "x": 100.0, "y": 460.0 }
+          },
+          {
+            "identifier": "sp-proc-generic-004",
+            "instanceIdentifier": "sp-proc-generic-004",
+            "name": "SP - Batch Hostnames",
+            "type": "org.apache.nifi.processors.standard.MergeContent",
+            "bundle": {
+              "group": "org.apache.nifi",
+              "artifact": "nifi-standard-nar",
+              "version": "2.0.0"
+            },
+            "comments": "Batches individual hostname FlowFiles into a single bin. Released when 500 FlowFiles accumulate or 5 minutes elapse, whichever is sooner. For low-volume pipelines that rarely hit 500 events in 5 minutes, the time-based trigger ensures SilentPulse still receives regular check-ins. Adjust 'Max Bin Age' and 'Maximum Number of Entries' to match your pipeline's throughput.",
+            "schedulingStrategy": "TIMER_DRIVEN",
+            "schedulingPeriod": "0 sec",
+            "penaltyDuration": "30 sec",
+            "yieldDuration": "1 sec",
+            "bulletinLevel": "WARN",
+            "runDurationMillis": 0,
+            "concurrentlySchedulableTaskCount": 1,
+            "autoTerminatedRelationships": ["original", "failure"],
+            "properties": {
+              "Merge Strategy": "Bin-Packing Algorithm",
+              "Merge Format": "Binary Concatenation",
+              "Correlation Attribute Name": "sp.pulse_id",
+              "Metadata Strategy": "Do Not Use Metadata",
+              "Minimum Number of Entries": "1",
+              "Maximum Number of Entries": "500",
+              "Minimum Group Size": "0 B",
+              "Maximum Group Size": "1 MB",
+              "Max Bin Age": "5 min",
+              "Maximum Number of Bins": "5",
+              "Delimiter Strategy": "Text",
+              "Header": "",
+              "Footer": "",
+              "Demarcator": "\\n",
+              "Compression Level": "1",
+              "Keep Path": "false"
+            },
+            "position": { "x": 100.0, "y": 640.0 }
+          },
+          {
+            "identifier": "sp-proc-generic-005",
+            "instanceIdentifier": "sp-proc-generic-005",
+            "name": "SP - Format JSON Payload",
+            "type": "org.apache.nifi.processors.standard.ReplaceText",
+            "bundle": {
+              "group": "org.apache.nifi",
+              "artifact": "nifi-standard-nar",
+              "version": "2.0.0"
+            },
+            "comments": "Transforms the newline-delimited hostname list produced by MergeContent into the JSON payload expected by the SilentPulse ingest API: {\"hostnames\": [\"host1\", \"host2\", ...]}.",
+            "schedulingStrategy": "TIMER_DRIVEN",
+            "schedulingPeriod": "0 sec",
+            "penaltyDuration": "30 sec",
+            "yieldDuration": "1 sec",
+            "bulletinLevel": "WARN",
+            "runDurationMillis": 0,
+            "concurrentlySchedulableTaskCount": 4,
+            "autoTerminatedRelationships": ["failure"],
+            "properties": {
+              "Character Set": "UTF-8",
+              "Maximum Buffer Size": "4 MB",
+              "Replacement Strategy": "Regex Replace",
+              "Evaluation Mode": "Entire text",
+              "Line-by-Line Evaluation Mode": "All",
+              "Search Value": "(?s)^(.*)$",
+              "Replacement Value": "{\"hostnames\": [\"${1:replaceAll('\\n', '\", \"'):replaceAll('\\r', ''):replaceAll('\"__empty__\"', '')}\"]}",
+              "mime.type": "application/json"
+            },
+            "position": { "x": 100.0, "y": 820.0 }
+          },
+          {
+            "identifier": "sp-proc-generic-006",
+            "instanceIdentifier": "sp-proc-generic-006",
+            "name": "SP - POST to Webhook",
+            "type": "org.apache.nifi.processors.standard.InvokeHTTP",
+            "bundle": {
+              "group": "org.apache.nifi",
+              "artifact": "nifi-standard-nar",
+              "version": "2.0.0"
+            },
+            "comments": "POSTs the JSON hostname batch to the SilentPulse ingest webhook. The URL is constructed from the sp.api_url and sp.pulse_id attributes set earlier. The Authorization header uses the SP_API_TOKEN parameter. 2xx responses route to 'Response' (auto-terminated). Non-2xx route to 'Failure' which loops back for a single retry; FlowFiles expire after 1 hour to prevent queue build-up.",
+            "schedulingStrategy": "TIMER_DRIVEN",
+            "schedulingPeriod": "0 sec",
+            "penaltyDuration": "30 sec",
+            "yieldDuration": "1 sec",
+            "bulletinLevel": "WARN",
+            "runDurationMillis": 0,
+            "concurrentlySchedulableTaskCount": 2,
+            "autoTerminatedRelationships": ["Response", "Original", "Retry", "No Retry"],
+            "properties": {
+              "HTTP Method": "POST",
+              "Remote URL": "${sp.api_url}/api/v1/webhooks/${sp.pulse_id}/ingest",
+              "Content-Type": "application/json",
+              "send-message-body": "true",
+              "Authorization": "Bearer #{SP_API_TOKEN}",
+              "Connection Timeout": "10 secs",
+              "Read Timeout": "15 secs",
+              "Idle Timeout": "5 mins",
+              "Max Idle Connections": "5",
+              "Follow Redirects": "True",
+              "Attributes to Send": "sp\\..*",
+              "Proxy Type": "DIRECT",
+              "Put Response Body In Attribute": "",
+              "Max Length To Put In Attribute": "256",
+              "Digest Authentication": "false",
+              "Always Output Response": "false",
+              "Add Response Headers to Request": "false",
+              "Use Chunked Encoding": "false",
+              "Penalize on \"No Retry\"": "false",
+              "Use HTTP ETag": "false",
+              "Disable HTTP caching directives": "true"
+            },
+            "position": { "x": 100.0, "y": 1000.0 }
+          }
+        ],
+        "connections": [
+          {
+            "identifier": "sp-conn-generic-001",
+            "instanceIdentifier": "sp-conn-generic-001",
+            "name": "",
+            "source": {
+              "id": "sp-proc-generic-001",
+              "type": "PROCESSOR"
+            },
+            "destination": {
+              "id": "sp-proc-generic-002",
+              "type": "PROCESSOR"
+            },
+            "selectedRelationships": ["success"],
+            "backPressureObjectThreshold": 10000,
+            "backPressureDataSizeThreshold": "1 GB",
+            "flowFileExpiration": "0 sec",
+            "prioritizers": [],
+            "bends": []
+          },
+          {
+            "identifier": "sp-conn-generic-002",
+            "instanceIdentifier": "sp-conn-generic-002",
+            "name": "",
+            "source": {
+              "id": "sp-proc-generic-002",
+              "type": "PROCESSOR"
+            },
+            "destination": {
+              "id": "sp-proc-generic-003",
+              "type": "PROCESSOR"
+            },
+            "selectedRelationships": ["success"],
+            "backPressureObjectThreshold": 10000,
+            "backPressureDataSizeThreshold": "1 GB",
+            "flowFileExpiration": "0 sec",
+            "prioritizers": [],
+            "bends": []
+          },
+          {
+            "identifier": "sp-conn-generic-003",
+            "instanceIdentifier": "sp-conn-generic-003",
+            "name": "",
+            "source": {
+              "id": "sp-proc-generic-003",
+              "type": "PROCESSOR"
+            },
+            "destination": {
+              "id": "sp-proc-generic-004",
+              "type": "PROCESSOR"
+            },
+            "selectedRelationships": ["success"],
+            "backPressureObjectThreshold": 10000,
+            "backPressureDataSizeThreshold": "1 GB",
+            "flowFileExpiration": "0 sec",
+            "prioritizers": [],
+            "bends": []
+          },
+          {
+            "identifier": "sp-conn-generic-004",
+            "instanceIdentifier": "sp-conn-generic-004",
+            "name": "",
+            "source": {
+              "id": "sp-proc-generic-004",
+              "type": "PROCESSOR"
+            },
+            "destination": {
+              "id": "sp-proc-generic-005",
+              "type": "PROCESSOR"
+            },
+            "selectedRelationships": ["merged"],
+            "backPressureObjectThreshold": 1000,
+            "backPressureDataSizeThreshold": "1 GB",
+            "flowFileExpiration": "0 sec",
+            "prioritizers": [],
+            "bends": []
+          },
+          {
+            "identifier": "sp-conn-generic-005",
+            "instanceIdentifier": "sp-conn-generic-005",
+            "name": "",
+            "source": {
+              "id": "sp-proc-generic-005",
+              "type": "PROCESSOR"
+            },
+            "destination": {
+              "id": "sp-proc-generic-006",
+              "type": "PROCESSOR"
+            },
+            "selectedRelationships": ["success"],
+            "backPressureObjectThreshold": 1000,
+            "backPressureDataSizeThreshold": "1 GB",
+            "flowFileExpiration": "0 sec",
+            "prioritizers": [],
+            "bends": []
+          },
+          {
+            "identifier": "sp-conn-generic-006",
+            "instanceIdentifier": "sp-conn-generic-006",
+            "name": "Failure - retry or alert",
+            "source": {
+              "id": "sp-proc-generic-006",
+              "type": "PROCESSOR"
+            },
+            "destination": {
+              "id": "sp-proc-generic-006",
+              "type": "PROCESSOR"
+            },
+            "selectedRelationships": ["Failure"],
+            "backPressureObjectThreshold": 100,
+            "backPressureDataSizeThreshold": "100 MB",
+            "flowFileExpiration": "1 hour",
+            "prioritizers": [],
+            "bends": []
+          }
+        ],
+        "inputPorts": [
+          {
+            "identifier": "sp-port-generic-in-001",
+            "instanceIdentifier": "sp-port-generic-in-001",
+            "name": "From Pipeline",
+            "comments": "Connect your main FlowFile stream here. This port feeds into the SilentPulse monitoring branch without interrupting your primary pipeline. The branch only reads FlowFile attributes; your original data is discarded within this group.",
+            "position": { "x": 100.0, "y": -80.0 },
+            "type": "INPUT_PORT",
+            "concurrentlySchedulableTaskCount": 1,
+            "scheduledState": "RUNNING"
+          }
+        ],
+        "outputPorts": [],
+        "funnels": [],
+        "labels": [
+          {
+            "identifier": "sp-label-generic-001",
+            "instanceIdentifier": "sp-label-generic-001",
+            "position": { "x": -20.0, "y": -120.0 },
+            "width": 500.0,
+            "height": 1220.0,
+            "style": {
+              "background-color": "#f8f4e8",
+              "font-size": "12px"
+            },
+            "label": "SilentPulse Generic Monitor\n\nTemplate: silentpulse-generic-monitor\nFor: Any pipeline with a hostname attribute\n\nConfiguration:\n  Set SP_HOSTNAME_ATTRIBUTE to the name\n  of the FlowFile attribute that holds the\n  hostname in your pipeline.\n\n  Default: 'hostname'\n  Examples: 'host', 'source', 'computer',\n            'device_name', 'agent.name'\n\nRequired parameters:\n  SP_API_URL           - https://api.silentpulse.io\n  SP_PULSE_ID          - from SilentPulse UI\n  SP_API_TOKEN         - from SilentPulse UI\n  SP_HOSTNAME_ATTRIBUTE - attribute name to read\n\nConnect 'From Pipeline' input port\nto a branch from your flow."
+          }
+        ],
+        "controllerServices": [],
+        "defaultFlowFileExpiration": "0 sec",
+        "defaultBackPressureObjectThreshold": 10000,
+        "defaultBackPressureDataSizeThreshold": "1 GB",
+        "scheduledState": "ENABLED"
+      }
+    ],
+    "processors": [],
+    "connections": [],
+    "inputPorts": [],
+    "outputPorts": [],
+    "funnels": [],
+    "labels": [],
+    "controllerServices": []
+  }
+}
