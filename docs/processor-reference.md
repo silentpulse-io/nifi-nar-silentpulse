@@ -50,7 +50,7 @@ UpdateAttribute is the standard NiFi mechanism for adding or overriding FlowFile
 | `sp.pulse_id` | `#{SP_PULSE_ID}` | References the SP_PULSE_ID parameter; injected into the InvokeHTTP URL |
 | `sp.api_url` | `#{SP_API_URL}` | References the SP_API_URL parameter; base URL for webhook calls |
 | `sp.template` | `syslog-monitor` (varies) | Informational; useful for debugging in Data Provenance |
-| `sp.hostname` | (generic template only) `${#{SP_HOSTNAME_ATTRIBUTE}}` | Copies the value of a dynamically-named attribute into `sp.hostname` |
+| `sp.hostname` | (generic template only) `${'hostname'}` | Copies the value of a dynamically-named attribute into `sp.hostname` |
 
 ### Relationships
 
@@ -170,19 +170,19 @@ sp.hostname = sp.hostname  (if non-empty)
 
 #### Purpose
 
-Uses NiFi Expression Language to copy an existing FlowFile attribute (whose name is configured by the `SP_HOSTNAME_ATTRIBUTE` parameter) into `sp.hostname`.
+Uses NiFi Expression Language to copy an existing FlowFile attribute into `sp.hostname`. The attribute is set directly in the `sp.hostname` property of **SP - Set Pulse Metadata**.
 
 #### Why UpdateAttribute for generic pipelines
 
-When the hostname is already available as a FlowFile attribute (set by an upstream processor, NiFi source processor, or a schema-mapped record reader), there is no need to parse content. UpdateAttribute with an indirect attribute reference (`${#{SP_HOSTNAME_ATTRIBUTE}}`) provides a zero-code, configuration-only solution.
+When the hostname is already available as a FlowFile attribute (set by an upstream processor, NiFi source processor, or a schema-mapped record reader), there is no need to parse content. UpdateAttribute with an attribute reference provides a zero-code, configuration-only solution.
 
 #### Expression used
 
 ```
-${#{SP_HOSTNAME_ATTRIBUTE}}
+${'hostname'}
 ```
 
-At runtime, `#{SP_HOSTNAME_ATTRIBUTE}` is replaced with the parameter value (e.g. `host`), producing `${host}`, which resolves to the value of the FlowFile attribute named `host`.
+Change it to the attribute your pipeline sets, e.g. `${host}` or `${'syslog.hostname'}`. Quote the name when it contains dots or matches an Expression Language function: `${hostname}` without quotes calls the `hostname()` function (the NiFi node's name) and does not validate. A parameter cannot supply the attribute name, because a parameter referenced inside an expression is inserted as a literal value.
 
 #### When to use this template
 
@@ -212,7 +212,7 @@ The original FlowFile content (full syslog message, JSON log, etc.) may be megab
 |---|---|---|
 | `Replacement Strategy` | `Always Replace` | Replaces everything regardless of the search regex |
 | `Evaluation Mode` | `Entire text` | Treats the whole FlowFile as one unit |
-| `Search Value` | `(?s)(.*)` | Matches the entire content |
+| `Regular Expression` | `(?s)(.*)` | Matches the entire content |
 | `Replacement Value` | `${sp.hostname}` | The extracted hostname attribute |
 
 ### Relationships
@@ -244,13 +244,13 @@ The SilentPulse API accepts batches of hostnames in a single POST body, making b
 | Property | Value | Tuning guidance |
 |---|---|---|
 | `Merge Strategy` | `Bin-Packing Algorithm` | Standard strategy for collecting N items |
-| `Merge Format` | `Binary Concatenation` | Concatenates raw bytes; combined with Demarcator produces newline-separated output |
+| `Merge Format` | `Binary Concatenation` | Concatenates raw bytes; combined with the demarcator produces newline-separated output |
 | `Correlation Attribute Name` | `sp.pulse_id` | Ensures each pulse ID gets its own independent batch |
 | `Minimum Number of Entries` | `1` | Release bin even if only 1 FlowFile arrived (relies on Max Bin Age for low-volume pipelines) |
 | `Maximum Number of Entries` | `500` | Upper bound per batch; increase for very high-volume pipelines |
 | `Max Bin Age` | `5 min` | Maximum wait time before releasing a partial bin; decrease to `1 min` for fresher data |
 | `Maximum Group Size` | `1 MB` | Safety cap; 500 hostnames are well under 1 MB |
-| `Demarcator` | `\n` | Newline between hostnames; parsed by the next ReplaceText processor |
+| `Delimiter Strategy` / `Demarcator File` | `Text` / `\n` | Newline between hostnames; parsed by the next ReplaceText processor |
 
 ### Relationships
 
@@ -299,8 +299,8 @@ ReplaceText with NiFi Expression Language string functions (`replaceAll`) is suf
 |---|---|---|
 | `Replacement Strategy` | `Regex Replace` | Applies the search regex against the content |
 | `Evaluation Mode` | `Entire text` | Treats the merged content as one string |
-| `Search Value` | `(?s)^(.*)$` | Captures everything into group 1 |
-| `Replacement Value` | `{"hostnames": ["${1:replaceAll('\n', '", "'):replaceAll('\r', '')}"]}` | Wraps the list in JSON array syntax |
+| `Regular Expression` | `(?s)^(.*)$` | Captures everything into group 1 |
+| `Replacement Value` | `{"hostnames": ["${'$1':replaceAll('\n', '", "'):replaceAll('\r', '')}"]}` | Wraps the list in JSON array syntax; `'$1'` (quoted) is the capture group |
 
 ### Relationships
 
@@ -325,7 +325,7 @@ Sends the JSON hostname batch to the SilentPulse ingest webhook via HTTP POST.
 **Request headers**:
 ```
 Content-Type: application/json
-Authorization: Bearer <SP_API_TOKEN>
+Authorization: Bearer <SP_INGEST_TOKEN>
 ```
 
 **Request body**:
@@ -342,13 +342,14 @@ InvokeHTTP is the standard NiFi processor for outbound HTTP/HTTPS calls. It supp
 | Property | Value | Notes |
 |---|---|---|
 | `HTTP Method` | `POST` | Required by the SilentPulse ingest API |
-| `Remote URL` | `${sp.api_url}/api/v1/webhooks/${sp.pulse_id}/ingest` | Constructed from FlowFile attributes set by UpdateAttribute |
-| `Content-Type` | `application/json` | Required by the SilentPulse ingest API |
-| `Authorization` | `Bearer #{SP_API_TOKEN}` | References the sensitive SP_API_TOKEN parameter |
+| `HTTP URL` | `${sp.api_url}/api/v1/webhooks/${sp.pulse_id}/ingest` | Constructed from FlowFile attributes set by UpdateAttribute |
+| `Request Content-Type` | `application/json` | Required by the SilentPulse ingest API |
+| `Authorization` | `Bearer #{SP_INGEST_TOKEN}` | Dynamic property sent as a request header. It is declared **sensitive**, which NiFi requires before a property may reference the sensitive `SP_INGEST_TOKEN` parameter |
 | `Connection Timeout` | `10 secs` | Increase if your NiFi nodes have high latency to the API |
-| `Read Timeout` | `15 secs` | Increase if the API is slow to respond (unusual) |
-| `Attributes to Send` | `sp\..*` | Forwards all `sp.*` attributes as HTTP request headers for debugging |
-| `Proxy Type` | `DIRECT` | Change to `HTTP` and set Proxy Host/Port if routing through a proxy |
+| `Socket Read Timeout` | `15 secs` | Increase if the API is slow to respond (unusual) |
+| `Proxy Configuration Service` | (none) | Set a proxy controller service if NiFi reaches the API through a proxy |
+
+Any other dynamic property on InvokeHTTP is sent as an HTTP header, so keep property names exactly as above.
 
 ### Relationships
 

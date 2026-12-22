@@ -12,7 +12,7 @@ Before diving into specific issues, run through this checklist:
 2. Are there any red **bulletins** on processors? Click them to read the error message.
 3. Has at least **5 minutes** elapsed since starting? MergeContent holds batches for up to 5 minutes before releasing.
 4. Does the NiFi node have outbound network access to `api.silentpulse.io:443`?
-5. Are the three required parameters (`SP_API_URL`, `SP_PULSE_ID`, `SP_API_TOKEN`) set in the Parameter Context?
+5. Are the three required parameters (`SP_API_URL`, `SP_PULSE_ID`, `SP_INGEST_TOKEN`) set in the Parameter Context?
 
 ---
 
@@ -58,9 +58,8 @@ Expected: HTTP 200 response. If this fails, the issue is network-level (firewall
 If outbound traffic must route through a proxy:
 
 1. Double-click **SP - POST to Webhook**
-2. Set **Proxy Type** to `HTTP`
-3. Set **Proxy Host** and **Proxy Port** to your proxy server values
-4. Click **Apply**
+2. Set **Proxy Configuration Service** to a `StandardProxyConfigurationService` with your proxy type, host and port
+3. Click **Apply**
 
 **4. Check TLS/SSL**
 
@@ -87,38 +86,38 @@ Restart NiFi after modifying the truststore.
 
 ### Cause
 
-The `SP_API_TOKEN` parameter is missing, incorrect, or expired.
+The `SP_INGEST_TOKEN` parameter is missing, belongs to another pulse, or the token was rotated or revoked in SilentPulse. A personal access token or API key does not work here: the endpoint accepts only the pulse's ingest token (or an HMAC signature).
 
 ### Resolution steps
 
 **1. Verify the token parameter**
 
-In **Parameter Contexts → SilentPulse Parameters**, check `SP_API_TOKEN`. Because it is marked **sensitive**, NiFi displays it as `********`. You must re-enter the value to update it.
+In **Parameter Contexts → SilentPulse Parameters**, check `SP_INGEST_TOKEN`. Because it is marked **sensitive**, NiFi displays it as `********`. You must re-enter the value to update it.
 
 **2. Regenerate the token in SilentPulse**
 
 1. Log in to the SilentPulse UI at `https://app.silentpulse.io`
-2. Navigate to **Settings → API Tokens**
-3. Revoke the old token and generate a new one
+2. Open the pulse that matches `SP_PULSE_ID`
+3. In the **Ingest Token** card click **Rotate** (or **Issue token** if there is none)
 4. Copy the new token immediately (it is only shown once)
-5. Update `SP_API_TOKEN` in the NiFi Parameter Context
+5. Update `SP_INGEST_TOKEN` in the NiFi Parameter Context
 
 **3. Check token format**
 
 The token must be entered as the raw token value, **not** prefixed with `Bearer`. The InvokeHTTP processor prepends `Bearer ` automatically via the `Authorization` property:
 
 ```
-Authorization: Bearer #{SP_API_TOKEN}
+Authorization: Bearer #{SP_INGEST_TOKEN}
 ```
 
-If you have entered `Bearer eyJhb...` in the parameter, remove the `Bearer ` prefix.
+If you have entered `Bearer sp_pit_...` in the parameter, remove the `Bearer ` prefix.
 
 **4. Enable response logging temporarily**
 
 To see the full API error response:
 
 1. Double-click **SP - POST to Webhook**
-2. Set **Always Output Response** to `true`
+2. Set **Response Generation Required** to `true`
 3. Connect the `Response` relationship to a **LogAttribute** processor
 4. Start LogAttribute and check the NiFi logs for the response body
 
@@ -184,7 +183,7 @@ The hostname extractor did not successfully populate `sp.hostname`.
 3. If the content is empty:
    - **Syslog template**: The syslog message format does not match RFC 3164. Check if your messages use a different timestamp or priority format. Use a **LogAttribute** + **ExtractText** to test your specific regex.
    - **JSON template**: None of the three JSONPath expressions (`$.hostname`, `$.host`, `$.computer`) matched a field in your log events. Use **EvaluateJsonPath** to test additional field names, or switch to the generic template.
-   - **Generic template**: `SP_HOSTNAME_ATTRIBUTE` is set to an attribute name that does not exist on your FlowFiles. Use **LogAttribute** on an upstream processor to see all attribute names.
+   - **Generic template**: `sp.hostname` in **SP - Set Pulse Metadata** references an attribute that does not exist on your FlowFiles (or is unquoted although it contains dots or is named `hostname`). Use **LogAttribute** on an upstream processor to see all attribute names.
 
 ### Cause B: MergeContent is never releasing
 
@@ -203,7 +202,7 @@ The HTTP call returns 2xx but SilentPulse does not show the data.
 1. Enable response body logging on InvokeHTTP (see 401 section above)
 2. Check the API response body for warning messages
 3. Verify the `Content-Type: application/json` header is being sent
-4. Verify the JSON payload is well-formed by enabling **Always Output Response** and inspecting the response via LogAttribute
+4. Verify the JSON payload is well-formed by enabling **Response Generation Required** and inspecting the response via LogAttribute
 
 ### Cause D: The monitoring branch is not receiving FlowFiles
 

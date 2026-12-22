@@ -20,7 +20,7 @@ This guide walks you through integrating a SilentPulse monitoring branch into an
 
 ### Apache NiFi
 
-- NiFi **1.23+** or **2.x** (templates use the NiFi 2.x flow snapshot format)
+- NiFi **2.x** (templates are NiFi 2.x flow definitions, tested on 2.0.0)
 - The following NARs must be present on all NiFi nodes (included in the standard distribution):
   - `nifi-standard-nar`
   - `nifi-update-attribute-nar`
@@ -49,7 +49,7 @@ The **Pulse ID** is a unique identifier for a specific flow point within SilentP
 4. Click the **Integration Points** tab
 5. Locate the integration point that represents this NiFi flow stage
 6. Copy the **Pulse ID** (UUID format, e.g. `a1b2c3d4-e5f6-7890-abcd-ef1234567890`)
-7. Also copy the **API Token** from **Settings → API Tokens**
+7. On the pulse page, open the **Ingest Token** card and click **Issue token** (analyst or admin role). Copy the `sp_pit_...` value now: it is shown once and only its hash is stored. The token opens only this pulse; **Rotate** replaces it and **Revoke** disables it.
 
 Keep both values handy — you will enter them as NiFi parameter values in step 5.
 
@@ -73,7 +73,7 @@ If you are unsure which attribute holds the hostname in your flow, use NiFi's bu
 
 1. Open the NiFi canvas in your browser
 2. Right-click on an empty area of the canvas
-3. Select **Upload template** (NiFi 1.x) or **Import from file** (NiFi 2.x)
+3. Drag a **Process Group** onto the canvas and use the upload (**Import from file**) option in the dialog
 4. Click **Browse** and select the template JSON file from the `templates/` directory
 5. Click **Upload** / **Import**
 6. The process group "SilentPulse ... Monitor" will appear on the canvas
@@ -106,13 +106,9 @@ The monitoring branch uses a **Parameter Context** named "SilentPulse Parameters
 |---|---|---|
 | `SP_API_URL` | No | `https://api.silentpulse.io` (default, do not change unless using a private deployment) |
 | `SP_PULSE_ID` | No | Paste the Pulse ID UUID copied from the SilentPulse UI |
-| `SP_API_TOKEN` | **Yes** | Paste the API token from SilentPulse Settings → API Tokens |
+| `SP_INGEST_TOKEN` | **Yes** | Paste the pulse ingest token (`sp_pit_...`) from step 2. The template sends it as `Authorization: Bearer <token>` |
 
-For the **generic template** only, also set:
-
-| Parameter | Sensitive | Value |
-|---|---|---|
-| `SP_HOSTNAME_ATTRIBUTE` | No | The FlowFile attribute name that holds the hostname in your pipeline (e.g. `host`, `device_name`, `agent.name`) |
+For the **generic template** only: edit `sp.hostname` in **SP - Set Pulse Metadata** so it references the attribute that holds the hostname (default `${'hostname'}`, e.g. `${host}` or `${'agent.name'}`).
 
 4. Click **Apply** to save
 5. NiFi will prompt you to confirm applying changes to processors — click **Apply**
@@ -122,10 +118,7 @@ For the **generic template** only, also set:
 If NiFi nodes route outbound traffic through an HTTP proxy:
 
 1. Double-click the **SP - POST to Webhook** processor
-2. In the **Properties** tab, set:
-   - **Proxy Type**: `HTTP`
-   - **Proxy Host**: your proxy hostname
-   - **Proxy Port**: your proxy port
+2. In the **Properties** tab, set **Proxy Configuration Service** to a `StandardProxyConfigurationService` (create one with your proxy type, host and port)
 3. Click **Apply**
 
 ---

@@ -23,7 +23,7 @@ Your NiFi Pipeline
 
 ### Prerequisites
 
-- Apache NiFi 2.x (or 1.23+ — see [setup guide](docs/setup-guide.md) for NiFi 1.x)
+- Apache NiFi 2.x (templates are NiFi 2.x flow definitions, tested on 2.0.0)
 - A SilentPulse account with a configured flow and integration point
 - Your **Pulse ID** (UUID) from the SilentPulse flow configuration
 
@@ -32,6 +32,10 @@ Your NiFi Pipeline
 1. Log in to SilentPulse → **Flows**
 2. Open your flow → select the integration point you want to monitor via NiFi
 3. Copy the **Pulse ID** (shown as a UUID on the integration point card)
+
+### 1b. Issue an Ingest Token
+
+On the pulse page in SilentPulse, open the **Ingest Token** card and click **Issue token** (analyst or admin role). Copy the `sp_pit_...` value: it is shown once and only its hash is stored. The token opens only this pulse. **Rotate** replaces it (the old value stops working at once) and **Revoke** disables it. Production installs reject unauthenticated ingest requests, so the token is required.
 
 ### 2. Import a Template
 
@@ -43,9 +47,7 @@ Choose the template that matches your pipeline:
 | [`silentpulse-json-monitor.json`](templates/silentpulse-json-monitor.json) | Your FlowFiles are JSON logs with a `hostname`, `host`, or `computer` field |
 | [`silentpulse-generic-monitor.json`](templates/silentpulse-generic-monitor.json) | Other formats — you specify which FlowFile attribute holds the hostname |
 
-**NiFi 2.x:** Controller menu → Import Flow Definition → select JSON file
-
-**NiFi 1.x:** Templates menu → Upload Template (XML — see [docs/setup-guide.md](docs/setup-guide.md#nifi-1x))
+**NiFi 2.x:** drag a **Process Group** onto the canvas → upload (Import from file) → select the JSON file
 
 ### 3. Configure Parameters
 
@@ -55,7 +57,7 @@ Set these in the **SilentPulse Parameters** context:
 |-----------|---------|-------------|
 | `SP_API_URL` | `https://api.silentpulse.io` | SilentPulse API base URL |
 | `SP_PULSE_ID` | `550e8400-e29b-41d4...` | Pulse UUID from step 1 |
-| `SP_API_TOKEN` | `sp_...` | API token (generate in SilentPulse Settings) |
+| `SP_INGEST_TOKEN` | `sp_pit_...` | Pulse ingest token from step 1b (sensitive; sent as `Authorization: Bearer`) |
 
 ### 4. Connect to Your Pipeline
 
@@ -88,7 +90,7 @@ Uses `EvaluateJsonPath` for extraction.
 
 ### `silentpulse-generic-monitor.json`
 
-Maps any existing FlowFile attribute to `sp.hostname`. Set `SP_HOSTNAME_ATTRIBUTE` to the attribute name in your flow (e.g., `hostname`, `source.ip`, `device.name`).
+Maps any existing FlowFile attribute to `sp.hostname`. Edit `sp.hostname` in **SP - Set Pulse Metadata** to reference the attribute in your flow (default `${'hostname'}`; e.g. `${host}`, `${'source.ip'}`). Quote names that contain dots or clash with Expression Language functions such as `hostname`.
 
 ## Documentation
 
@@ -101,7 +103,7 @@ Maps any existing FlowFile attribute to `sp.hostname`. Set `SP_HOSTNAME_ATTRIBUT
 We deliberately use **only native NiFi processors** (no custom NAR). This means:
 
 - **Zero compilation** — no Java/Maven required
-- **Universal compatibility** — works with NiFi 1.x and 2.x
+- **Standard processors only** — everything comes from `nifi-standard-nar` and `nifi-update-attribute-nar`
 - **Zero maintenance** — no version-specific NAR artifacts
 - **Instant deploy** — import template, configure 3 parameters, done
 
